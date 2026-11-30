@@ -1,0 +1,54 @@
+# Port of .travis.yml / tox.ini to GitHub Actions.
+
+name: tests
+
+on:
+  push:
+    branches: ["1.0.3-est"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: python ${{ matrix.python }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Image digests are multi-arch manifest lists
+          - python: "2.7"
+            digest: "sha256:cfa62318c459b1fde9e0841c619906d15ada5910d625176e24bf692cf8a2601d"
+          - python: "3.3"
+            digest: "sha256:f62f74c5a17a617892c732f52d7000e4cdbef8212455b603dd5da4ab3394e08c"
+          - python: "3.4"
+            digest: "sha256:7a7e47efdfd6503afcf56a57f981bcc23d54211ad3b3c21cbe4bd597873fa6e1"
+
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+
+      - name: Run tests in python:${{ matrix.python }}
+        env:
+          PYTHON_VERSION: ${{ matrix.python }}
+          PYTHON_DIGEST: ${{ matrix.digest }}
+        run: |
+          docker run --rm \
+            -e PIP_DISABLE_PIP_VERSION_CHECK=1 \
+            -v "$GITHUB_WORKSPACE":/src \
+            -w /src \
+            "python:${PYTHON_VERSION}@${PYTHON_DIGEST}" \
+            sh -ec '
+              # Same deps as [testenv] in tox.ini; mock only on Python 2.
+              DEPS="pytest beaker markupsafe pygments babel dogpile.cache lingua"
+              if python -c "import sys; sys.exit(sys.version_info[0] != 2)"; then
+                DEPS="$DEPS mock"
+              fi
+              pip install -c .github/constraints-legacy.txt $DEPS
+              pip install -e .
+              py.test
+            '

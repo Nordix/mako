@@ -1,0 +1,200 @@
+name: Publish to Artifactory
+
+# Builds Mako and publishes the distributions to Nordix Artifactory
+#
+# Triggers:
+#   - push to 1.0.3-est: publishes a snapshot to
+#       allies-python/mako/snapshots/<version>/
+#   - workflow_dispatch (from 1.0.3-est): same as above, for manual runs
+#   - release: publishes to allies-python/mako/<tag>/
+#     The release tag must be named <__version__>-est-<n>, e.g. 1.0.3-est-1,
+#     where <__version__> is the value in mako/__init__.py. The build fails
+#     if the tag does not start with that version.
+#
+# Versioning:
+#   setup.cfg sets egg_info tag_build = dev, which would produce 1.0.3.dev0.
+#   The CI checkout overrides it:
+#     - release:  <__version__>             e.g. 1.0.3
+#     - snapshot: <__version__>.<run_id>    e.g. 1.0.3.41820990636
+#   The tag is used as the release folder so a second fork release on the same
+#   upstream version (1.0.3-est-2) does not overwrite the first.
+#
+# Artifactory layout ('allies-python' is a Generic repository, uploaded with HTTP PUT):
+#   allies-python/mako/snapshots/<version>/mako-<version>-py3-none-any.whl
+#   allies-python/mako/<tag>/mako-<__version__>-py3-none-any.whl
+#   and .tar.gz sdist
+#
+# Requires the ARTIFACTORY_TOKEN secret
+#
+# Releasing:
+#   1. Tag the commit on 1.0.3-est and push the tag:
+#        git tag 1.0.3-est-1
+#        git push origin 1.0.3-est-1
+#   2. Publish a GitHub release on that existing tag:
+#        using UI on GitHub
+#        OR
+#        gh release create 1.0.3-est-1 --verify-tag --generate-notes
+
+on:
+  workflow_dispatch:
+
+  # On every push to 1.0.3-est, push a snapshot to Artifactory
+  push:
+    branches: ['1.0.3-est']
+
+  # On new releases, push a release to Artifactory
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build distributions
+    if: ${{ github.repository == 'Nordix/mako' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    # Map step outputs to job outputs
+    outputs:
+      ENV_NAME: ${{ steps.environment_select.outputs.ENV_NAME }}
+      PKG_VERSION: ${{ steps.environment_select.outputs.PKG_VERSION }}
+      TARGET_DIR: ${{ steps.environment_select.outputs.TARGET_DIR }}
+
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+
+      - name: Environment select
+        id: environment_select
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          echo "github.event_name=\"$EVENT_NAME\""
+          echo "github.ref_type=\"$REF_TYPE\""
+          echo "github.ref_name=\"$REF_NAME\""
+
+          base_version=$(sed -n "s/^__version__ = '\(.*\)'$/\1/p" mako/__init__.py)
+          echo "Base version: $base_version"
+
+          case "$EVENT_NAME/$REF_TYPE" in
+            push/branch|workflow_dispatch/branch)
+              if [ "$REF_NAME" != "1.0.3-est" ]; then
+                echo "Unexpected ref_name: \"$REF_NAME\""
+                exit 6
+              fi
+              echo "Will deploy snapshot to Artifactory"
+              env_name=Artifactory-Snapshot
+              pkg_version="$base_version.$RUN_ID"
+              tag_build=".$RUN_ID"
+              target_dir="mako/snapshots/$pkg_version"
+              ;;
+
+            release/tag)
+              # Strict allow-list: <digits>(.<digits>)*-est-<digits>. Example 1.0.3-est-1
+              # Rejects path separators, "..", whitespace before REF_NAME
+              if ! printf '%s\n' "$REF_NAME" | grep -Eq '^[0-9]+(\.[0-9]+)*-est-[0-9]+$'; then
+                echo "Tag \"$REF_NAME\" is not of the form <version>-est-<n>"
+                exit 6
+              fi
+              case "$REF_NAME" in
+                "$base_version"-est-*) ;;
+                *)
+                  echo "Tag \"$REF_NAME\" does not match __version__ \"$base_version\" (expected $base_version-est-<n>)"
+                  exit 6
+                  ;;
+              esac
+              echo "Will deploy release to Artifactory"
+              env_name=Artifactory-Release
+              pkg_version="$base_version"
+              tag_build=""
+              target_dir="mako/$REF_NAME"
+              ;;
+
+            *)
+              echo "Unexpected trigger: \"$EVENT_NAME\" on $REF_TYPE \"$REF_NAME\""
+              exit 6
+              ;;
+          esac
+
+          # Override setup.cfg's ".dev" suffix (CI checkout only)
+          sed -i "s/^tag_build = .*/tag_build = $tag_build/" setup.cfg
+
+          echo "Package version: $pkg_version"
+          {
+            echo "ENV_NAME=$env_name"
+            echo "PKG_VERSION=$pkg_version"
+            echo "TARGET_DIR=$target_dir"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Build sdist and wheel
+        env:
+          PKG_VERSION: ${{ steps.environment_select.outputs.PKG_VERSION }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install build
+          "$RUNNER_TEMP/venv/bin/python" -m build --outdir dist
+          ls -l dist
+
+          # Make sure the built files carry the expected version
+          if [ ! -f "dist/mako-$PKG_VERSION.tar.gz" ]; then
+            echo "Expected dist/mako-$PKG_VERSION.tar.gz was not built"
+            exit 6
+          fi
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  artifactory-publish:
+    name: Upload ${{ needs.build.outputs.ENV_NAME }} to Artifactory
+    if: ${{ github.repository == 'Nordix/mako' }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: ${{ needs.build.outputs.ENV_NAME }}
+      url: https://artifactory.nordix.org/ui/repos/tree/General/allies-python/${{ needs.build.outputs.TARGET_DIR }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: dist
+          path: dist/
+
+      # 'allies-python' is a Generic Artifactory repository (not a PyPI index), so the
+      # files are uploaded directly with HTTP PUT rather than with twine.
+      - name: Publish
+        env:
+          ARTIFACTORY_URL: https://artifactory.nordix.org/artifactory/allies-python
+          ARTIFACTORY_TOKEN: ${{ secrets.ARTIFACTORY_TOKEN }}
+          TARGET_DIR: ${{ needs.build.outputs.TARGET_DIR }}
+        run: |
+          if [ -z "$ARTIFACTORY_TOKEN" ]; then
+            echo "ARTIFACTORY_TOKEN secret is not set"
+            exit 6
+          fi
+          if [ -z "$TARGET_DIR" ]; then
+            echo "TARGET_DIR is empty"
+            exit 6
+          fi
+
+          for f in dist/*; do
+            name=$(basename "$f")
+            sha256=$(sha256sum "$f" | awk '{ print $1 }')
+            target="$ARTIFACTORY_URL/$TARGET_DIR/$name"
+            echo "Uploading $name (sha256: $sha256)"
+            echo "  -> $target"
+            curl --fail-with-body --silent --show-error \
+              --header "Authorization: Bearer $ARTIFACTORY_TOKEN" \
+              --header "X-Checksum-Sha256: $sha256" \
+              --upload-file "$f" \
+              "$target"
+            echo
+          done
