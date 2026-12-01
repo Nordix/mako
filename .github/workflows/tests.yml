@@ -2,7 +2,7 @@
 
 name: tests
 
-# Run this workflow on opening PR or pushing to PR.
+# Run this workflow on push to 1.0.3-est branch, on opening PR or pushing to PR.
 on:
   push:
     branches: ["1.0.3-est"]
