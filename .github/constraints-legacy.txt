@@ -1,0 +1,20 @@
+# Pinned test dependencies for the legacy Python matrix (2.7, 3.3, 3.4).
+# Versions date from ~2015-2017 to match Mako 1.0.3: newer releases either
+# dropped these interpreters, reject the [pytest] section in setup.cfg,
+# or change Pygments HTML output that test_exceptions.py asserts against.
+pytest==3.2.5
+py==1.4.34
+mock==2.0.0
+pbr==3.1.1
+six==1.10.0
+funcsigs==1.0.2
+Beaker==1.8.0
+MarkupSafe==0.23
+Pygments==2.0.2
+Babel==2.1.1
+pytz==2015.7
+dogpile.cache==0.5.7
+lingua==3.12
+Chameleon==2.24
+polib==1.0.7
+click==6.7
