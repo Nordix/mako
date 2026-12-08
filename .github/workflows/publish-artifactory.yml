@@ -4,7 +4,7 @@ name: Publish to Artifactory
 #
 # Triggers:
 #   - push to 1.0.3-est: publishes a snapshot to
-#       allies-python/mako/snapshots/<version>/
+#       allies-python/mako/snapshots/<EST_VERSION>/<version>/
 #   - workflow_dispatch (from 1.0.3-est): same as above, for manual runs
 #   - release: publishes to allies-python/mako/<tag>/
 #     The release tag must be named <__version__>-est-<n>, e.g. 1.0.3-est-1,
@@ -20,7 +20,7 @@ name: Publish to Artifactory
 #   upstream version (1.0.3-est-2) does not overwrite the first.
 #
 # Artifactory layout ('allies-python' is a Generic repository, uploaded with HTTP PUT):
-#   allies-python/mako/snapshots/<version>/mako-<version>-py3-none-any.whl
+#   allies-python/mako/snapshots/<EST_VERSION>/<version>/mako-<version>-py3-none-any.whl
 #   allies-python/mako/<tag>/mako-<__version__>-py3-none-any.whl
 #   and .tar.gz sdist
 #
@@ -48,6 +48,9 @@ on:
 
 permissions:
   contents: read
+
+env:
+  EST_VERSION: 1.0.3-est-1-SNAPSHOT
 
 jobs:
   build:
@@ -92,7 +95,7 @@ jobs:
               env_name=Artifactory-Snapshot
               pkg_version="$base_version.$RUN_ID"
               tag_build=".$RUN_ID"
-              target_dir="mako/snapshots/$pkg_version"
+              target_dir="mako/snapshots/$EST_VERSION/$pkg_version"
               ;;
 
             release/tag)
