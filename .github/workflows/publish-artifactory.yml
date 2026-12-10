@@ -3,9 +3,6 @@ name: Publish to Artifactory
 # Builds Mako and publishes the distributions to Nordix Artifactory
 #
 # Triggers:
-#   - push to 1.0.3-est: publishes a snapshot to
-#       allies-python/mako/snapshots/<version>/
-#   - workflow_dispatch (from 1.0.3-est): same as above, for manual runs
 #   - release: publishes to allies-python/mako/<tag>/
 #     The release tag must be named <__version__>-est-<n>, e.g. 1.0.3-est-1,
 #     where <__version__> is the value in mako/__init__.py. The build fails
@@ -15,12 +12,10 @@ name: Publish to Artifactory
 #   setup.cfg sets egg_info tag_build = dev, which would produce 1.0.3.dev0.
 #   The CI checkout overrides it:
 #     - release:  <__version__>             e.g. 1.0.3
-#     - snapshot: <__version__>.<run_id>    e.g. 1.0.3.41820990636
 #   The tag is used as the release folder so a second fork release on the same
 #   upstream version (1.0.3-est-2) does not overwrite the first.
 #
 # Artifactory layout ('allies-python' is a Generic repository, uploaded with HTTP PUT):
-#   allies-python/mako/snapshots/<version>/mako-<version>-py3-none-any.whl
 #   allies-python/mako/<tag>/mako-<__version__>-py3-none-any.whl
 #   and .tar.gz sdist
 #
@@ -36,12 +31,6 @@ name: Publish to Artifactory
 #        gh release create 1.0.3-est-1 --verify-tag --generate-notes
 
 on:
-  workflow_dispatch:
-
-  # On every push to 1.0.3-est, push a snapshot to Artifactory
-  push:
-    branches: ['1.0.3-est']
-
   # On new releases, push a release to Artifactory
   release:
     types: [published]
@@ -73,7 +62,6 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
-          RUN_ID: ${{ github.run_id }}
         run: |
           echo "github.event_name=\"$EVENT_NAME\""
           echo "github.ref_type=\"$REF_TYPE\""
@@ -83,18 +71,6 @@ jobs:
           echo "Base version: $base_version"
 
           case "$EVENT_NAME/$REF_TYPE" in
-            push/branch|workflow_dispatch/branch)
-              if [ "$REF_NAME" != "1.0.3-est" ]; then
-                echo "Unexpected ref_name: \"$REF_NAME\""
-                exit 6
-              fi
-              echo "Will deploy snapshot to Artifactory"
-              env_name=Artifactory-Snapshot
-              pkg_version="$base_version.$RUN_ID"
-              tag_build=".$RUN_ID"
-              target_dir="mako/snapshots/$pkg_version"
-              ;;
-
             release/tag)
               # Strict allow-list: <digits>(.<digits>)*-est-<digits>. Example 1.0.3-est-1
               # Rejects path separators, "..", whitespace before REF_NAME
