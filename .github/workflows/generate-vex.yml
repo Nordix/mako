@@ -38,7 +38,7 @@ jobs:
 
       - name: Generate CSAF VEX
         id: vex
-        uses: Nordix/vex-tools@5feece152b0ba265887f7ad2bdb600613be83370
+        uses: Nordix/vex-tools@5feece152b0ba265887f7ad2bdb600613be83370 # v1.0.0
         with:
           # relies on a "Determine release tag" step (id: tag) and on the upstream_url
           # input, both defined elsewhere in the workflow
