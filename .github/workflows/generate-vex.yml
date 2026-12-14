@@ -14,6 +14,7 @@ on:
 
 permissions:
   contents: write
+  pull-requests: read
 
 jobs:
   generate-vex:
@@ -36,20 +37,15 @@ jobs:
           fetch-depth: 0
 
       - name: Generate CSAF VEX
-        run: |
-          ARGS=(. --output-dir vex-output --per-cve)
-
-          TAG="${{ steps.tag.outputs.release_tag }}"
-          if [ -n "$TAG" ]; then
-            ARGS+=(--release-tag "$TAG")
-          fi
-
-          if [ -n "${{ github.event.inputs.upstream_url }}" ]; then
-            ARGS+=(--upstream-url "${{ github.event.inputs.upstream_url }}")
-          fi
-
-          chmod +x .github/scripts/git-csaf-vex-gen-ci.sh
-          .github/scripts/git-csaf-vex-gen-ci.sh "${ARGS[@]}"
+        id: vex
+        uses: Nordix/vex-tools@5feece152b0ba265887f7ad2bdb600613be83370 # v1.0.0
+        with:
+          # relies on a "Determine release tag" step (id: tag) and on the upstream_url
+          # input, both defined elsewhere in the workflow
+          release-tag: ${{ steps.tag.outputs.release_tag }}
+          upstream-url: ${{ github.event.inputs.upstream_url }}
+          since-ref: 1cfcf16f1bcb109ca32840d0e7c097d9902d6f64 # rel_1_0_3
+          per-cve: 'true'
 
       - name: Upload VEX as release assets
         if: github.event_name == 'release'
